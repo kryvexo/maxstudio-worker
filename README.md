@@ -44,6 +44,9 @@ hidden zero-width markers se chalte hain. Server unhe **bilkul waise hi relay** 
 
 Status page: `https://maxown.eu.cc/` , JSON: `/api/status`.
 
+## Share cards (app v3.1)
+`/watch?v=<id>` ab song ka title, artist aur cover dikhata hai (YouTube oEmbed se, edge par 1 din cache) aur `og:image`/`og:title` set karta hai, to link Snapchat, WhatsApp, Telegram me paste karne par preview card banta hai. App v3.1 Snapchat/Instagram ko 9:16 card image bhejta hai aur link clipboard me copy karta hai; ye page us link ka landing hai. Koi naya binding/secret nahi chahiye.
+
 ## Web UI (liquid glass)
 Saare pages (`/`, `/listen`, `/watch`, `/playlist`, `/channel`, 404) ab `src/ui.js` se aate hain: liquid glass cards, dark/light auto, copy button, live stats.
 UI badalna ho to sirf `src/ui.js` edit karo; routing/WebSocket `index.js` / `hub.js` mein untouched hai.
