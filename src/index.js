@@ -56,7 +56,8 @@ async function getStatus(env) {
   try { hub = await (await env.HUB.get(env.HUB.idFromName('main')).fetch('https://hub/stats')).json(); } catch (_) { /* hub abhi cold hai */ }
   return {
     ok: true, service: 'MAX STUDIO', package: APP_PACKAGE, ...hub,
-    features: ['listen-together', 'chat', 'reactions', 'replies', 'mentions', 'seen', 'unsend', 'images', 'view-once', 'avatars'],
+    version: '3.1',
+    features: ['listen-together', 'song-share-cards', 'chat', 'reactions', 'replies', 'mentions', 'seen', 'unsend', 'images', 'view-once', 'avatars'],
     time: new Date().toISOString(),
   };
 }
