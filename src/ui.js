@@ -171,12 +171,30 @@ const REFRACT_SVG = `
   </filter>
 </svg>`;
 
-function page(title, body, { desc = 'Listen together with friends in real time.' } = {}) {
+// Song title / artist / cover for share links (YouTube oEmbed, cached at the edge for a day).
+async function songMeta(id) {
+  if (!/^[A-Za-z0-9_-]{6,20}$/.test(id)) return null;
+  try {
+    const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`, {
+      cf: { cacheTtl: 86400, cacheEverything: true },
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return {
+      title: String(j.title || '').slice(0, 140),
+      artist: String(j.author_name || '').replace(/\s*-\s*Topic$/i, '').slice(0, 100),
+      cover: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    };
+  } catch (_) { return null; }
+}
+
+function page(title, body, { desc = 'Listen together with friends in real time.', image = '' } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0d0a14">
 <meta name="description" content="${esc(desc)}">
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">
+${image ? `<meta property="og:image" content="${esc(image)}"><meta property="og:type" content="music.song"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${esc(image)}">` : ''}
 <title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Gasoek+One&family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -192,7 +210,7 @@ ${REFRACT_SVG}
 
 const html = (body, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 
-export function renderShare(url, first, { appPackage, apkUrl }) {
+export async function renderShare(url, first, { appPackage, apkUrl }) {
   const clean = (s) => String(s || '').replace(/[^A-Za-z0-9_\-]/g, '');
   const parts = url.pathname.split('/').filter(Boolean);
   const id = clean(url.searchParams.get('v') || url.searchParams.get('list') || parts[1]);
@@ -209,6 +227,9 @@ export function renderShare(url, first, { appPackage, apkUrl }) {
   if (first === 'playlist') { web = `https://music.youtube.com/playlist?list=${id}`; eyebrow = 'Playlist shared with you'; h1 = 'Play this playlist'; lead = 'A whole playlist is waiting. Open it in MAX STUDIO to start listening.'; kind = 'playlist'; icon = ICON.list; }
   if (first === 'channel') { web = `https://music.youtube.com/channel/${id}`; eyebrow = 'Artist shared with you'; h1 = 'Meet this artist'; lead = 'Open this artist in MAX STUDIO to see songs, albums and more.'; kind = 'artist'; icon = ICON.mic; }
   if (first === 'listen') { eyebrow = 'Join the room'; h1 = 'Listen together'; lead = 'Open this link on a device with MAX STUDIO to sync playback with friends in real time.'; kind = 'room'; icon = ICON.note; }
+
+  const meta = first === 'watch' && id ? await songMeta(id) : null;
+  if (meta && meta.title) { h1 = meta.title; lead = meta.artist ? `${meta.artist} - open it in MAX STUDIO to play it right away.` : lead; }
 
   const intent = `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=${appPackage};S.browser_fallback_url=${encodeURIComponent(apkUrl)};end`;
   const open = first === 'listen' && code ? `maxstudio://listen?code=${encodeURIComponent(code)}` : intent;
@@ -241,17 +262,25 @@ export function renderShare(url, first, { appPackage, apkUrl }) {
     </div>
   </section>`;
 
+  const coverCard = meta ? `
+  <section class="glass pad d1" style="text-align:center">
+    <img src="${esc(meta.cover)}" alt="" style="width:100%;max-width:320px;aspect-ratio:1;object-fit:cover;border-radius:18px;display:block;margin:0 auto 14px">
+    <p style="margin:0;font-weight:700">${esc(meta.title)}</p>
+    <p style="margin:4px 0 0;opacity:.7">${esc(meta.artist)}</p>
+  </section>` : '';
+
   const body = `
   <header>
     <p class="eyebrow">${esc(eyebrow)}</p>
     <h1>${esc(h1)}</h1>
     <p class="lead">${esc(lead)}</p>
   </header>
+  ${coverCard}
   ${codeCard}
   ${openCard}
   <p class="foot">MAX STUDIO &middot; ${esc(url.host)}</p>`;
 
-  return html(page(`${h1} - MAX STUDIO`, body, { desc: lead }));
+  return html(page(`${h1} - MAX STUDIO`, body, { desc: lead, image: meta ? meta.cover : '' }));
 }
 
 export function renderLanding(url, st, { apkUrl }) {
