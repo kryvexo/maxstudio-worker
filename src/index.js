@@ -36,19 +36,28 @@ export default {
     }
 
     const first = path.split('/').filter(Boolean)[0] || '';
-    if (['watch', 'playlist', 'channel', 'listen'].includes(first)) return renderShare(url, first, { appPackage: APP_PACKAGE, apkUrl: APK_URL });
+    if (['watch', 'playlist', 'channel', 'listen'].includes(first)) return secure(await renderShare(url, first, { appPackage: APP_PACKAGE, apkUrl: APK_URL }));
 
     if (path === '/api/status' || path === '/health') {
       return Response.json(await getStatus(env), { headers: { 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
     }
 
     if (path === '/' || path === '/index.html') {
-      return renderLanding(url, await getStatus(env), { apkUrl: APK_URL });
+      return secure(renderLanding(url, await getStatus(env), { apkUrl: APK_URL }));
     }
 
-    return renderNotFound();
+    return secure(renderNotFound());
   },
 };
+
+// ---------- security headers for HTML pages ----------
+function secure(res) {
+  res.headers.set('x-content-type-options', 'nosniff');
+  res.headers.set('x-frame-options', 'DENY');
+  res.headers.set('referrer-policy', 'strict-origin-when-cross-origin');
+  res.headers.set('strict-transport-security', 'max-age=31536000');
+  return res;
+}
 
 // ---------- status ----------
 async function getStatus(env) {
@@ -56,7 +65,7 @@ async function getStatus(env) {
   try { hub = await (await env.HUB.get(env.HUB.idFromName('main')).fetch('https://hub/stats')).json(); } catch (_) { /* hub abhi cold hai */ }
   return {
     ok: true, service: 'MAX STUDIO', package: APP_PACKAGE, ...hub,
-    version: '3.1',
+    version: '4.1',
     features: ['listen-together', 'song-share-cards', 'chat', 'reactions', 'replies', 'mentions', 'seen', 'unsend', 'images', 'view-once', 'avatars'],
     time: new Date().toISOString(),
   };
