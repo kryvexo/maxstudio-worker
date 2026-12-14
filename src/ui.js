@@ -204,6 +204,7 @@ ${REFRACT_SVG}
 <div class="wrap">
   <div class="top"><span class="brand glass" style="border-radius:99px;animation:none">${'<i>' + ICON.headphones + '</i>'}MAX STUDIO</span></div>
   ${body}
+  <p class="foot"><a href="https://maxxstudio.dpdns.org" style="color:inherit">maxxstudio.dpdns.org</a></p>
 </div>
 <script>${JS}</script></body></html>`;
 }
