@@ -5,6 +5,8 @@
 const CFG = {
   maxRooms: 2000,
   maxUsers: 20,
+  maxFrameChars: 256_000,   // bigger frames are rejected before parsing (500-track queue fits)
+  maxSocketsPerIp: 40,      // mobile networks share IPs, so keep it generous
   graceMs: 120_000,       // disconnect ke baad wapas aane ka time
   bufferTimeoutMs: 10_000,
   maxMsgsPer10s: 80,        // normal msgs (join, playback, text chat)
@@ -121,19 +123,34 @@ export class Hub {
     this.sessions = new Map();  // token -> {room, user}
     this.meta = new WeakMap();  // ws -> {room, user, pending, hits, win}
     this.cleaner = null;
+    this.ips = new Map();       // ip -> open sockets
+    this.counters = { since: now(), peak_online: 0, rooms_created: 0 };
+  }
+
+  onlineCount() {
+    let online = 0;
+    for (const r of this.rooms.values()) for (const u of r.users.values()) if (u.ws) online++;
+    return online;
+  }
+
+  trackPeak() {
+    this.counters.peak_online = Math.max(this.counters.peak_online, this.onlineCount());
   }
 
   async fetch(request) {
     if (new URL(request.url).pathname === '/stats') {
       let users = 0, online = 0;
       for (const r of this.rooms.values()) for (const u of r.users.values()) { users++; if (u.ws) online++; }
-      return Response.json({ rooms: this.rooms.size, users, online });
+      return Response.json({ rooms: this.rooms.size, users, online, ...this.counters });
     }
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
+    const ip = request.headers.get('CF-Connecting-IP') || '';
+    if (ip && (this.ips.get(ip) || 0) >= CFG.maxSocketsPerIp) return new Response('Too many connections', { status: 429 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     server.accept();
-    this.meta.set(server, { room: null, user: null, pending: null, hits: 0, ctl: 0, win: now() });
+    this.meta.set(server, { room: null, user: null, pending: null, hits: 0, ctl: 0, win: now(), ip });
+    if (ip) this.ips.set(ip, (this.ips.get(ip) || 0) + 1);
     server.addEventListener('message', (e) => {
       try { this.onMessage(server, e.data); } catch (err) { fail(server, 'internal_error', 'Server error'); console.error(err); }
     });
@@ -161,6 +178,10 @@ export class Hub {
     const m = this.meta.get(ws);
     if (!m) return;
     this.meta.delete(ws);
+    if (m.ip) {
+      const left = (this.ips.get(m.ip) || 1) - 1;
+      if (left > 0) this.ips.set(m.ip, left); else this.ips.delete(m.ip);
+    }
     if (m.pending) this.rooms.get(m.pending.room)?.pending.delete(m.pending.uid);
     const room = m.room && this.rooms.get(m.room);
     const u = room?.users.get(m.user);
@@ -169,6 +190,12 @@ export class Hub {
       u.gone = now();
       broadcast(room, 'user_disconnected', { user_id: m.user, username: u.name });
     }
+  }
+
+  dropPending(m) {
+    if (!m.pending) return;
+    this.rooms.get(m.pending.room)?.pending.delete(m.pending.uid);
+    m.pending = null;
   }
 
   // ---------- room logic ----------
@@ -194,6 +221,12 @@ export class Hub {
     if (!room) return;
     if (room.buffer) clearTimeout(room.buffer.timer);
     for (const u of room.users.values()) this.sessions.delete(u.token);
+    // People still waiting for approval would otherwise wait forever.
+    for (const pend of room.pending.values()) {
+      const pm = this.meta.get(pend.ws);
+      if (pm) pm.pending = null;
+      send(pend.ws, 'join_rejected', { reason: 'The room was closed' });
+    }
     this.rooms.delete(code);
   }
 
@@ -242,6 +275,8 @@ export class Hub {
     if (!m) return;
     if (now() - m.win >= 10_000) { m.win = now(); m.hits = 0; m.ctl = 0; }
 
+    if (data.length > CFG.maxFrameChars || data.byteLength > CFG.maxFrameChars) return fail(ws, 'message_too_large', 'Message too large');
+
     let msg;
     try { msg = JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data)); } catch (_) { msg = null; }
     if (!msg || typeof msg !== 'object' || !msg.type) return fail(ws, 'invalid_message', 'Invalid JSON');
@@ -275,6 +310,9 @@ export class Hub {
       });
       this.sessions.set(user.token, { room: code, user: id });
       m.room = code; m.user = id;
+      this.dropPending(m);
+      this.counters.rooms_created++;
+      this.trackPeak();
       this.startCleaner();
       return send(ws, 'room_created', { room_code: code, user_id: id, session_token: user.token });
     }
@@ -296,6 +334,7 @@ export class Hub {
       const host = room.users.get(room.host);
       if (!host?.ws) return fail(ws, 'host_unavailable', 'Host is offline');
       const id = uid();
+      this.dropPending(m); // one open join request per connection
       room.pending.set(id, { name, ws });
       m.pending = { room: code, uid: id };
       return send(host.ws, 'join_request', { user_id: id, username: name });
@@ -337,6 +376,7 @@ export class Hub {
         room.users.set(pid, user);
         this.sessions.set(user.token, { room: code, user: pid });
         if (pm) { pm.room = code; pm.user = pid; }
+        this.trackPeak();
         send(pend.ws, 'join_approved', { room_code: code, user_id: pid, session_token: user.token, state: roomState(room) });
         return broadcast(room, 'user_joined', { user_id: pid, username: pend.name }, pid);
       }
