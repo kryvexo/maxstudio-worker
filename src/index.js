@@ -8,7 +8,7 @@ const APP_PACKAGE = 'com.max.music';
 const APK_URL = 'https://github.com/kryvexo/MAX-STUDIO-/releases/latest';
 // Apni release keystore ka SHA-256 yahan daalo (keytool -list -v -keystore your.jks)
 const CERT_SHA256 = [
-  '0e:9a:d1:76:86:95:81:3e:4a:23:42:1d:36:7c:8b:36:c0:69:5c:62:69:fb:d3:87:ef:0a:17:0e:ff:41:70:1a',
+  '59:6e:ef:21:2a:4e:a7:ff:eb:af:44:37:d1:ad:4a:d7:5f:c7:ed:ff:23:4a:a0:b6:32:60:5e:01:16:58:b4:f8',
   '98:0b:9f:d2:b1:6f:ce:70:63:9d:bc:cd:7d:ad:ca:e2:3e:34:85:67:8e:37:c8:2f:b4:e9:4f:eb:bd:03:9b:11'
 ];
 
